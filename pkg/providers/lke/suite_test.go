@@ -1310,6 +1310,38 @@ var _ = Describe("LKENodeProvider", func() {
 					Entry("after creating a new pool", 0),
 					Entry("after scaling an existing pool", 1),
 				)
+				It("should not claim an Enterprise worker already owned after a stale list response", func() {
+					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
+					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
+					instanceTypes, err := linodeEnv.InstanceTypesProvider.List(ctx, nodeClass)
+					Expect(err).ToNot(HaveOccurred())
+					cheapestType, err := utils.CheapestInstanceType(instanceTypes)
+					Expect(err).ToNot(HaveOccurred())
+
+					poolID, instanceID := 201, 3001
+					poolTags := enterprisePoolTags(nodePoolObj.Name)
+					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), &linodego.LKENodePool{
+						ID: poolID, Type: cheapestType.Name, Count: 1, Tags: poolTags,
+					})
+					now := time.Now()
+					staleInstance := linodego.Instance{
+						ID: instanceID, Type: cheapestType.Name, Tags: enterpriseInstanceTags(nodePoolObj.Name, poolID),
+						LKEClusterID: fake.DefaultClusterID, Created: &now,
+					}
+					claimedInstance := staleInstance
+					claimedInstance.Tags = append(claimedInstance.Tags, utils.NodeClaimTag("other-claim"))
+					linodeEnv.LinodeAPI.Instances.Store(instanceID, claimedInstance)
+					enqueueListInstances(linodeEnv, []linodego.Instance{}, []linodego.Instance{staleInstance})
+					linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Error.Set(&linodego.Error{Code: http.StatusBadRequest, Message: "scale disabled"})
+
+					node, err := enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
+					Expect(err).To(HaveOccurred())
+					Expect(node).To(BeNil())
+					Expect(linodeEnv.LinodeAPI.UpdateInstanceBehavior.Calls()).To(Equal(0))
+					worker, err := linodeEnv.LinodeAPI.GetInstance(ctx, instanceID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(worker.Tags).To(Equal(claimedInstance.Tags))
+				})
 
 				DescribeTable("should not claim ineligible Enterprise workers", func(candidateTags []string, clusterID int) {
 					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
@@ -1549,6 +1581,8 @@ var _ = Describe("LKENodeProvider", func() {
 					// Instance has a conflicting KV tag
 					instanceTags := append(enterpriseInstanceTags(nodePoolObj.Name, poolID), "conflict=instance-value")
 					claimable := linodego.Instance{ID: instanceID, Type: cheapestType.Name, Label: defaultNodeLabel, Tags: instanceTags, Created: &now, LKEClusterID: fake.DefaultClusterID}
+					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), &linodego.LKENodePool{ID: poolID, Type: cheapestType.Name, Count: 1, Tags: enterprisePoolTags(nodePoolObj.Name)})
+					linodeEnv.LinodeAPI.Instances.Store(instanceID, claimable)
 					enqueueListInstances(linodeEnv, []linodego.Instance{}, []linodego.Instance{claimable})
 
 					poolInstance, err := enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
@@ -1576,6 +1610,8 @@ var _ = Describe("LKENodeProvider", func() {
 					// Instance has opaque tags that should be preserved
 					instanceTags := append(enterpriseInstanceTags(nodePoolObj.Name, poolID), "custom-opaque-tag-1", "custom-opaque-tag-2")
 					claimable := linodego.Instance{ID: instanceID, Type: cheapestType.Name, Label: defaultNodeLabel, Tags: instanceTags, Created: &now, LKEClusterID: fake.DefaultClusterID}
+					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), &linodego.LKENodePool{ID: poolID, Type: cheapestType.Name, Count: 1, Tags: enterprisePoolTags(nodePoolObj.Name)})
+					linodeEnv.LinodeAPI.Instances.Store(instanceID, claimable)
 					enqueueListInstances(linodeEnv, []linodego.Instance{}, []linodego.Instance{claimable})
 
 					poolInstance, err := enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
@@ -1603,6 +1639,8 @@ var _ = Describe("LKENodeProvider", func() {
 					// Instance has the same KV tag as nodeClass
 					instanceTags := append(enterpriseInstanceTags(nodePoolObj.Name, poolID), "dedup=test")
 					claimable := linodego.Instance{ID: instanceID, Type: cheapestType.Name, Label: defaultNodeLabel, Tags: instanceTags, Created: &now, LKEClusterID: fake.DefaultClusterID}
+					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), &linodego.LKENodePool{ID: poolID, Type: cheapestType.Name, Count: 1, Tags: enterprisePoolTags(nodePoolObj.Name)})
+					linodeEnv.LinodeAPI.Instances.Store(instanceID, claimable)
 					enqueueListInstances(linodeEnv, []linodego.Instance{}, []linodego.Instance{claimable})
 
 					poolInstance, err := enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
