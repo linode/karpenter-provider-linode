@@ -560,14 +560,22 @@ func (p *DefaultProvider) findClaimableInstanceEnterprise(ctx context.Context, p
 	}
 
 	for i := range instances {
-		linodeInstance := instances[i]
-		if linodeInstance.Type != pool.Type {
+		listedInstance := instances[i]
+		_, claimed := utils.TagListToMap(listedInstance.Tags)[v1beta1.NodeClaimTagKey]
+		if listedInstance.Type != pool.Type || claimed {
 			continue
 		}
-		// Check if instance is already claimed by a NodeClaim
-		tags := utils.TagListToMap(linodeInstance.Tags)
-		if _, exists := tags[v1beta1.NodeClaimTagKey]; !exists {
-			return &linodeInstance, nil
+
+		linodeInstance, err := p.client.GetInstance(ctx, listedInstance.ID)
+		if err != nil {
+			if linodego.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("getting instance %d: %w", listedInstance.ID, err)
+		}
+		// The list endpoint can return stale tags. Check the current instance before claiming it.
+		if _, claimed := utils.TagListToMap(linodeInstance.Tags)[v1beta1.NodeClaimTagKey]; !claimed {
+			return linodeInstance, nil
 		}
 	}
 
