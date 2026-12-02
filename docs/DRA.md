@@ -59,11 +59,9 @@ Set instance-type requirements on the NodePool to limit the plans that Karpenter
 You need:
 
 - LKE mode. Instance mode does not yet bootstrap or join Kubernetes nodes.
-- Kubernetes 1.34.2 or newer, with `resource.k8s.io/v1` available.
+- Kubernetes 1.34 or newer, with `resource.k8s.io/v1` available.
 - A GPU plan that your account, region, and LKE tier offer.
 - The NVIDIA DRA driver, set up as described below.
-
-The [LKE Enterprise 1.34 release](https://techdocs.akamai.com/cloud-computing/changelog/jul-7-2026-lke-enterprise-kubernetes-v134-support) enables base DRA. The minor version does not show whether your nodes meet the patch minimum. Check the patch versions of the API server and the workers. GPU software differs by LKE tier. Read the [GPU-on-LKE guide](https://techdocs.akamai.com/cloud-computing/docs/gpus-on-lke).
 
 ### NVIDIA driver requirements
 
