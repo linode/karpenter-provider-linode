@@ -305,3 +305,5 @@ This project follows the [Linode Community Code of Conduct](https://www.linode.c
 Come discuss Karpenter in the [#karpenter](https://kubernetes.slack.com/archives/C02SFFZSA2K) channel in the [Kubernetes slack](https://slack.k8s.io/)!
 
 Check out the [Docs](https://karpenter.sh/) to learn more.
+
+Before reporting a bug in this provider, search the [upstream Karpenter issue tracker](https://github.com/kubernetes-sigs/karpenter/issues) for the same behavior. Bugs inherited from upstream need to be fixed there and included in an upstream release before this provider can pick up the fix. If the issue is not Linode-specific, report it in the upstream tracker; if you do open a provider issue for Linode-specific behavior, include any related upstream issue.
