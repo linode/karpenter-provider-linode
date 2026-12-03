@@ -1203,7 +1203,7 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(input.Opts.UpdateStrategy).To(BeNil())
 				})
 
-				It("should propagate the Kubernetes version without an update strategy", func() {
+				It("should omit the Kubernetes version and update strategy when creating a pool with lkeK8sVersion set", func() {
 					version := fake.DefaultClusterVersion
 					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
 
@@ -1215,12 +1215,11 @@ var _ = Describe("LKENodeProvider", func() {
 					_, _ = linodeEnv.LKENodeProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
 
 					input := linodeEnv.LinodeAPI.CreateLKENodePoolBehavior.CalledWithInput.At(0)
-					Expect(input.Opts.K8sVersion).ToNot(BeNil())
-					Expect(*input.Opts.K8sVersion).To(Equal(version))
+					Expect(input.Opts.K8sVersion).To(BeNil())
 					Expect(input.Opts.UpdateStrategy).To(BeNil())
 				})
 
-				It("should update an existing pool's Kubernetes version without an update strategy", func() {
+				It("should not update an existing pool's Kubernetes version", func() {
 					version := fake.DefaultClusterVersion
 					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
 
@@ -1241,12 +1240,12 @@ var _ = Describe("LKENodeProvider", func() {
 
 					_, _ = linodeEnv.LKENodeProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
 
-					Expect(linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Calls()).To(BeNumerically(">=", 1))
-					input := linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.CalledWithInput.At(0)
-					Expect(input.PoolID).To(Equal(poolID))
-					Expect(input.Opts.K8sVersion).ToNot(BeNil())
-					Expect(*input.Opts.K8sVersion).To(Equal(version))
-					Expect(input.Opts.UpdateStrategy).To(BeNil())
+					Expect(linodeEnv.LinodeAPI.CreateLKENodePoolBehavior.Calls()).To(Equal(0))
+					for i := range linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.CalledWithInput.Len() {
+						input := linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.CalledWithInput.At(i)
+						Expect(input.Opts.K8sVersion).To(BeNil())
+						Expect(input.Opts.UpdateStrategy).To(BeNil())
+					}
 				})
 
 			})
