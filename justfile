@@ -197,7 +197,7 @@ binary:
 
 # Install Karpenter onto the current Kubernetes cluster
 helm-install:
-	helm upgrade --install --namespace karpenter --create-namespace karpenter-crd charts/karpenter-crd
+	helm upgrade --install --namespace karpenter --create-namespace karpenter-crd charts/karpenter-crd --wait --timeout 5m
 	helm upgrade --install --namespace karpenter --create-namespace karpenter charts/karpenter --set controller.image.repository="{{ KO_DOCKER_REPO }}" --set settings.clusterName="{{ CLUSTER_NAME }}" --set apiToken="${LINODE_TOKEN:?LINODE_TOKEN is required}"
 
 # Remove Karpenter from the current Kubernetes cluster
