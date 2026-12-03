@@ -2172,10 +2172,45 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(err).ToNot(HaveOccurred())
 
 					input := linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.CalledWithInput.At(0)
+					Expect(input.PoolID).To(Equal(poolID))
 					Expect(input.Opts.K8sVersion).ToNot(BeNil())
 					Expect(*input.Opts.K8sVersion).To(Equal(version))
 					Expect(input.Opts.UpdateStrategy).ToNot(BeNil())
 					Expect(*input.Opts.UpdateStrategy).To(Equal(linodego.LKENodePoolOnRecycle))
+				})
+
+				It("should not update an existing pool already at the desired kubernetes version", func() {
+					version := fake.DefaultClusterVersion
+					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
+
+					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
+					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
+					instanceTypes, err := linodeEnv.InstanceTypesProvider.List(ctx, nodeClass)
+					Expect(err).ToNot(HaveOccurred())
+					cheapestType, err := utils.CheapestInstanceType(instanceTypes)
+					Expect(err).ToNot(HaveOccurred())
+
+					poolID := 303
+					linodeEnv.LinodeAPI.NodePools.Store(
+						fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID),
+						&linodego.LKENodePool{ID: poolID, Type: cheapestType.Name, Count: 1, Tags: enterprisePoolTags(nodePoolObj.Name), K8sVersion: new(version)},
+					)
+
+					now := time.Now()
+					claimable := linodego.Instance{
+						ID:           1000 + poolID*10,
+						Type:         cheapestType.Name,
+						Label:        "node-0",
+						Tags:         enterpriseInstanceTags(nodePoolObj.Name, poolID),
+						Created:      &now,
+						LKEClusterID: fake.DefaultClusterID,
+					}
+					linodeEnv.LinodeAPI.Instances.Store(claimable.ID, claimable)
+					enqueueListInstances(linodeEnv, []linodego.Instance{}, []linodego.Instance{claimable})
+
+					_, err = enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Calls()).To(Equal(0))
 				})
 
 				It("should not classify pool-version reconciliation errors as capacity", func() {
