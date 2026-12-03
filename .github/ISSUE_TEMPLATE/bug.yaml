@@ -8,7 +8,9 @@ body:
   attributes:
     value: |
       > [!IMPORTANT]
-      > If your issue is not specific to Linode, please cut a ticket in [kubernetes-sigs/karpenter](https://github.com/kubernetes-sigs/karpenter/issues/new/choose).
+      > Before opening a bug here, search the [upstream Karpenter issue tracker](https://github.com/kubernetes-sigs/karpenter/issues) for the same behavior. Bugs inherited from upstream need an upstream fix and release before this provider can pick up the fix.
+      >
+      > If the issue is not specific to Linode, report it in the [upstream tracker](https://github.com/kubernetes-sigs/karpenter/issues/new/choose). For Linode-specific behavior, open an issue here and include any related upstream issue.
 - type: textarea
   attributes:
     label: Description
