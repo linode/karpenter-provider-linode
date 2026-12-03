@@ -415,10 +415,11 @@ func (p *DefaultProvider) findOrCreatePool(ctx context.Context, nodeClass *v1bet
 		Taints: convertToLkeTaints(nodeClaim.Spec.Taints),
 	}
 	// Leave FirewallID unset so LKE associates the cluster's default Firewall.
-	if nodeClass.Spec.LKEMode != nil && nodeClass.Spec.LKEMode.LKEK8sVersion != nil {
-		createOpts.K8sVersion = nodeClass.Spec.LKEMode.LKEK8sVersion
-	}
+	// Pool versions and update strategies are Enterprise-only; Standard pools inherit the control-plane version.
 	if p.clusterTier == linodego.LKEVersionEnterprise {
+		if nodeClass.Spec.LKEMode != nil && nodeClass.Spec.LKEMode.LKEK8sVersion != nil {
+			createOpts.K8sVersion = nodeClass.Spec.LKEMode.LKEK8sVersion
+		}
 		createOpts.UpdateStrategy = &defaultPoolUpdateStrategy
 	}
 
@@ -479,18 +480,19 @@ func (p *DefaultProvider) matchesPoolKey(pool *linodego.LKENodePool, instanceTyp
 	return tags[karpv1.NodePoolLabelKey] == nodePoolName
 }
 
+// reconcilePoolVersion pins an Enterprise pool to the NodeClass version. Standard pools have no version of their own,
+// and they never report one, so updating them would only repeat a no-op API call on every launch.
 func (p *DefaultProvider) reconcilePoolVersion(ctx context.Context, nodeClass *v1beta1.LinodeNodeClass, pool *linodego.LKENodePool) error {
-	if nodeClass.Spec.LKEMode == nil || nodeClass.Spec.LKEMode.LKEK8sVersion == nil {
+	if p.clusterTier != linodego.LKEVersionEnterprise || nodeClass.Spec.LKEMode == nil || nodeClass.Spec.LKEMode.LKEK8sVersion == nil {
 		return nil
 	}
 	if pool.K8sVersion != nil && *pool.K8sVersion == *nodeClass.Spec.LKEMode.LKEK8sVersion {
 		return nil
 	}
-	updateOpts := linodego.LKENodePoolUpdateOptions{K8sVersion: nodeClass.Spec.LKEMode.LKEK8sVersion}
-	if p.clusterTier == linodego.LKEVersionEnterprise {
-		updateOpts.UpdateStrategy = &defaultPoolUpdateStrategy
-	}
-	_, err := p.client.UpdateLKENodePool(ctx, p.clusterID, pool.ID, updateOpts)
+	_, err := p.client.UpdateLKENodePool(ctx, p.clusterID, pool.ID, linodego.LKENodePoolUpdateOptions{
+		K8sVersion:     nodeClass.Spec.LKEMode.LKEK8sVersion,
+		UpdateStrategy: &defaultPoolUpdateStrategy,
+	})
 	if err != nil {
 		return fmt.Errorf("updating node pool %d kubernetes version: %w", pool.ID, err)
 	}
