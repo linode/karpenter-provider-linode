@@ -72,11 +72,11 @@ tools:
 verify: tools
 	#!/usr/bin/env bash
 	set -euo pipefail
+	{ printf '/*\n'; cat hack/boilerplate.txt; printf '*/\n'; } > hack/boilerplate.go.txt
 	for mod_file in $(git ls-files 'go.mod' '**/go.mod' ':!website/**'); do
 		(cd "$(dirname "$mod_file")" && go mod tidy && go mod download)
 	done
 	go generate ./...
-	hack/boilerplate.sh
 	karpenter_core_dir=$(go list -m -json sigs.k8s.io/karpenter | awk -F '"' '/"Dir"/ { print $4 }')
 	cp "$karpenter_core_dir"/pkg/apis/crds/* pkg/apis/crds
 	cp pkg/apis/crds/* charts/karpenter-crd/templates

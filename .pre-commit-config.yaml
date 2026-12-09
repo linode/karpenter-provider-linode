@@ -14,6 +14,6 @@ repos:
   rev: v1.2.0
   hooks:
   - id: addlicense
-    args: [ "-c", "Akamai Technologies, Inc.", "-l", "apache" ]
+    args: [ "-f", "hack/boilerplate.txt" ]
     files: \.(go|sh)$
     exclude: ^(\.github/|pkg/apis/crds/|charts/|_site/|release/|cmd/controller/kodata/)
