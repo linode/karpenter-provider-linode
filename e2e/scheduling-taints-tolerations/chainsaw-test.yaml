@@ -113,7 +113,7 @@ spec:
           content: |
             kubectl -n "$NAMESPACE" scale deployment inflate --replicas 0
             kubectl -n "$NAMESPACE" scale deployment inflate-no-toleration --replicas 0
-    
+
     - name: Wait for NodeClaims to be deleted
       try:
       - wait:
