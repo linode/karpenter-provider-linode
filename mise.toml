@@ -25,6 +25,7 @@ setup-envtest = "0.25.2"
 "aqua:helm/chart-testing" = "3.15.0"
 "pipx:yamale" = "6.1.0"
 "pipx:yamllint" = "1.38.0"
+pre-commit = "4.7.0"
 
 [tasks.ci-test]
 description = "Run unit tests and generate coverage reports"
