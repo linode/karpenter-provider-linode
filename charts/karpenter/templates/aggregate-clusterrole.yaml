@@ -16,4 +16,3 @@ rules:
   - apiGroups: ["karpenter.k8s.linode"]
     resources: ["linodenodeclasses"]
     verbs: ["get", "list", "watch", "create", "delete", "patch"]
-  
