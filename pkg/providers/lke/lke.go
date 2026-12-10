@@ -314,15 +314,15 @@ func (p *DefaultProvider) attemptCreate(ctx context.Context, nodeClass *v1beta1.
 			return cloudprovider.NewCreateError(&poolRequestError{err}, "NodePoolCreationFailed", fmt.Sprintf("Failed to find or create LKE node pool: %s", err.Error()))
 		}
 
-		claimableInstance, err := p.findClaimableInstance(ctx, pool)
+		worker, err := p.findClaimableInstance(ctx, pool, nodeClaim.Name)
 		if err != nil && !isRetryableCreateError(err) {
 			return err
 		}
 
-		if claimableInstance != nil {
-			claimedInstance, err := p.claimInstance(ctx, claimableInstance, nodeClaim, nodeClass, pool)
+		if worker != nil {
+			claimedInstance, err := p.claimInstance(ctx, worker, nodeClaim, nodeClass, pool)
 			if err != nil {
-				return fmt.Errorf("%w: claiming instance %d: %w", ErrClaimFailed, claimableInstance.ID, err)
+				return fmt.Errorf("%w: claiming instance %d: %w", ErrClaimFailed, worker.ID, err)
 			}
 			createdInstance = instance.NewLKEInstance(claimedInstance.ID, pool.Type, claimedInstance.Tags, p.region, claimedInstance.Created)
 			p.cacheNode(createdInstance)
@@ -502,14 +502,23 @@ func (p *DefaultProvider) reconcilePoolVersion(ctx context.Context, nodeClass *v
 	return nil
 }
 
-func (p *DefaultProvider) findClaimableInstance(ctx context.Context, pool *linodego.LKENodePool) (*linodego.Instance, error) {
+func (p *DefaultProvider) findClaimableInstance(ctx context.Context, pool *linodego.LKENodePool, nodeClaimName string) (*linodego.Instance, error) {
+	claimOwner := utils.NormalizeNodeClaimTagValue(nodeClaimName)
 	if p.clusterTier == linodego.LKEVersionEnterprise {
-		return p.findClaimableInstanceEnterprise(ctx, pool)
+		return p.findClaimableInstanceEnterprise(ctx, pool, claimOwner)
 	}
-	return p.findClaimableInstanceStandard(ctx, pool)
+	return p.findClaimableInstanceStandard(ctx, pool, claimOwner)
 }
 
-func (p *DefaultProvider) findClaimableInstanceStandard(ctx context.Context, pool *linodego.LKENodePool) (*linodego.Instance, error) {
+// claimableBy reports whether claimOwner can use a worker: it is unclaimed or already claimed by
+// claimOwner. A retry can find its own worker because LIST is cached and can miss a fresh tag.
+// Pass tags from GET when deciding ownership.
+func claimableBy(tags []string, claimOwner string) bool {
+	owner, claimed := utils.TagListToMap(tags)[v1beta1.NodeClaimTagKey]
+	return !claimed || owner == claimOwner
+}
+
+func (p *DefaultProvider) findClaimableInstanceStandard(ctx context.Context, pool *linodego.LKENodePool, claimOwner string) (*linodego.Instance, error) {
 	freshPool, err := p.client.GetLKENodePool(ctx, p.clusterID, pool.ID)
 	if err != nil {
 		return nil, fmt.Errorf("getting node pool %d: %w", pool.ID, err)
@@ -531,10 +540,8 @@ func (p *DefaultProvider) findClaimableInstanceStandard(ctx context.Context, poo
 			return nil, fmt.Errorf("getting instance %d: %w", node.InstanceID, err)
 		}
 
-		// Check if instance is already claimed by a NodeClaim
-		// If not claimed, return it for claiming
-		tags := utils.TagListToMap(linodeInstance.Tags)
-		if _, exists := tags[v1beta1.NodeClaimTagKey]; !exists {
+		// Skip workers claimed by another NodeClaim.
+		if claimableBy(linodeInstance.Tags, claimOwner) {
 			return linodeInstance, nil
 		}
 	}
@@ -546,7 +553,7 @@ func (p *DefaultProvider) findClaimableInstanceStandard(ctx context.Context, poo
 	return nil, ErrNoClaimableInstance
 }
 
-func (p *DefaultProvider) findClaimableInstanceEnterprise(ctx context.Context, pool *linodego.LKENodePool) (*linodego.Instance, error) {
+func (p *DefaultProvider) findClaimableInstanceEnterprise(ctx context.Context, pool *linodego.LKENodePool, claimOwner string) (*linodego.Instance, error) {
 	// Use Linode's automatic nodepool=<id> tag for enterprise discovery
 	// Repeated tag predicates need an explicit conjunction to avoid overwriting each other.
 	filter := linodego.Filter{Operator: "+and"}
@@ -565,8 +572,7 @@ func (p *DefaultProvider) findClaimableInstanceEnterprise(ctx context.Context, p
 
 	for i := range instances {
 		listedInstance := instances[i]
-		_, claimed := utils.TagListToMap(listedInstance.Tags)[v1beta1.NodeClaimTagKey]
-		if listedInstance.Type != pool.Type || claimed {
+		if listedInstance.Type != pool.Type || !claimableBy(listedInstance.Tags, claimOwner) {
 			continue
 		}
 
@@ -577,8 +583,8 @@ func (p *DefaultProvider) findClaimableInstanceEnterprise(ctx context.Context, p
 			}
 			return nil, fmt.Errorf("getting instance %d: %w", listedInstance.ID, err)
 		}
-		// The list endpoint can return stale tags. Check the current instance before claiming it.
-		if _, claimed := utils.TagListToMap(linodeInstance.Tags)[v1beta1.NodeClaimTagKey]; !claimed {
+		// LIST can return stale tags. Reuse a worker confirmed to belong to this claim.
+		if claimableBy(linodeInstance.Tags, claimOwner) {
 			return linodeInstance, nil
 		}
 	}
