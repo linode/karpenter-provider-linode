@@ -23,6 +23,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -566,6 +567,52 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(updatedInst.(linodego.Instance).Tags).To(ContainElement(fmt.Sprintf("%s=%s", karpv1.NodePoolLabelKey, nodePoolObj.Name)))
 					Expect(updatedInst.(linodego.Instance).Tags).To(ContainElement(fmt.Sprintf("%s=%s", v1.LabelLKEManaged, "true")))
 				})
+
+				DescribeTable("should handle a claimed worker when the ownership lookup misses", func(ownedByClaim bool) {
+					nodeClass.Spec.Tags = []string{"team=platform"}
+					ownerName := "other-claim"
+					if ownedByClaim {
+						ownerName = nodeClaim.Name
+					}
+					poolID, instanceID := 212, 3017
+					poolTags := []string{
+						fmt.Sprintf("%s=%s", karpv1.NodePoolLabelKey, nodePoolObj.Name),
+						fmt.Sprintf("%s=%s", v1.LabelLKEManaged, "true"),
+					}
+					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), &linodego.LKENodePool{
+						ID: poolID, Type: standardNodeType, Tags: poolTags, Count: 1,
+						Linodes: []linodego.LKENodePoolLinode{{InstanceID: instanceID, ID: "node-3017"}},
+					})
+					now := time.Now()
+					linodeEnv.LinodeAPI.Instances.Store(instanceID, linodego.Instance{
+						ID: instanceID, Tags: append(slices.Clone(poolTags), utils.NodeClaimTag(ownerName)), Created: &now,
+					})
+					// Empty LISTs make both ownership lookups (before and under the pool lock) miss the tagged worker.
+					enqueueListInstances(linodeEnv, nil, []linodego.Instance{})
+					linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Error.Set(&linodego.Error{Code: http.StatusBadRequest, Message: "scale disabled"})
+
+					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
+					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
+					instanceTypes, err := linodeEnv.InstanceTypesProvider.List(ctx, nodeClass)
+					Expect(err).ToNot(HaveOccurred())
+
+					node, err := linodeEnv.LKENodeProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
+					if ownedByClaim {
+						Expect(err).ToNot(HaveOccurred())
+						Expect(node.ID).To(Equal(instanceID))
+						// The reused worker goes through the normal claim path, so it gets the NodeClass tags.
+						Expect(node.Tags).To(ContainElements(utils.NodeClaimTag(nodeClaim.Name), "team=platform"))
+						Expect(linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Calls()).To(BeZero())
+						Expect(linodeEnv.LinodeAPI.UpdateInstanceBehavior.Calls()).To(Equal(1))
+					} else {
+						Expect(err).To(HaveOccurred())
+						Expect(node).To(BeNil())
+						Expect(linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Calls()).To(Equal(1))
+					}
+				},
+					Entry("reuses the current claim's worker", true),
+					Entry("skips another claim's worker", false),
+				)
 
 				It("should claim an unclaimed instance from an existing pool", func() {
 					poolID := 202
@@ -1311,7 +1358,10 @@ var _ = Describe("LKENodeProvider", func() {
 					Entry("after creating a new pool", 0),
 					Entry("after scaling an existing pool", 1),
 				)
-				It("should not claim an Enterprise worker already owned after a stale list response", func() {
+				// Models an ownership lookup that misses a worker already tagged with ownerName: the
+				// candidate LIST may show the tag or a stale untagged copy, while GET returns the tag.
+				createWithMissedOwnerLookup := func(ownerName string, listedTag bool) (*instance.Instance, error) {
+					nodeClass.Spec.Tags = []string{"team=platform"}
 					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
 					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
 					instanceTypes, err := linodeEnv.InstanceTypesProvider.List(ctx, nodeClass)
@@ -1320,28 +1370,47 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(err).ToNot(HaveOccurred())
 
 					poolID, instanceID := 201, 3001
-					poolTags := enterprisePoolTags(nodePoolObj.Name)
 					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), &linodego.LKENodePool{
-						ID: poolID, Type: cheapestType.Name, Count: 1, Tags: poolTags,
+						ID: poolID, Type: cheapestType.Name, Count: 1, Tags: enterprisePoolTags(nodePoolObj.Name),
 					})
 					now := time.Now()
-					staleInstance := linodego.Instance{
+					listedInstance := linodego.Instance{
 						ID: instanceID, Type: cheapestType.Name, Tags: enterpriseInstanceTags(nodePoolObj.Name, poolID),
 						LKEClusterID: fake.DefaultClusterID, Created: &now,
 					}
-					claimedInstance := staleInstance
-					claimedInstance.Tags = append(claimedInstance.Tags, utils.NodeClaimTag("other-claim"))
+					claimedInstance := listedInstance
+					claimedInstance.Tags = append(slices.Clone(listedInstance.Tags), utils.NodeClaimTag(ownerName))
 					linodeEnv.LinodeAPI.Instances.Store(instanceID, claimedInstance)
-					enqueueListInstances(linodeEnv, []linodego.Instance{}, []linodego.Instance{staleInstance})
+					if listedTag {
+						listedInstance = claimedInstance
+					}
+					enqueueListInstances(linodeEnv, nil, []linodego.Instance{listedInstance})
+					// Fail an unexpected scale immediately so a test cannot pass through a later LIST.
 					linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Error.Set(&linodego.Error{Code: http.StatusBadRequest, Message: "scale disabled"})
 
 					node, err := enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
+					return node, err
+				}
+
+				DescribeTable("should reuse the current claim's Enterprise worker when the ownership lookup misses", func(listedTag bool) {
+					node, err := createWithMissedOwnerLookup(nodeClaim.Name, listedTag)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(node).ToNot(BeNil())
+					// The reused worker goes through the normal claim path, so it gets the NodeClass tags.
+					Expect(node.Tags).To(ContainElements(utils.NodeClaimTag(nodeClaim.Name), "team=platform"))
+					Expect(linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Calls()).To(BeZero())
+					Expect(linodeEnv.LinodeAPI.UpdateInstanceBehavior.Calls()).To(Equal(1))
+				},
+					Entry("after stale candidate tags", false),
+					Entry("when the candidate list already shows the tag", true),
+				)
+
+				It("should skip another claim's Enterprise worker when the ownership lookup misses", func() {
+					node, err := createWithMissedOwnerLookup("other-claim", false)
 					Expect(err).To(HaveOccurred())
 					Expect(node).To(BeNil())
-					Expect(linodeEnv.LinodeAPI.UpdateInstanceBehavior.Calls()).To(Equal(0))
-					worker, err := linodeEnv.LinodeAPI.GetInstance(ctx, instanceID)
-					Expect(err).ToNot(HaveOccurred())
-					Expect(worker.Tags).To(Equal(claimedInstance.Tags))
+					Expect(linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Calls()).To(Equal(1))
+					Expect(linodeEnv.LinodeAPI.UpdateInstanceBehavior.Calls()).To(BeZero())
 				})
 
 				DescribeTable("should not claim ineligible Enterprise workers", func(candidateTags []string, clusterID int) {
