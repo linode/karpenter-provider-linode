@@ -53,12 +53,18 @@ presubmit: verify test
 ci-test: test coverage
 
 # Run checks other than tests
-ci-non-test: verify vulncheck chainsaw-lint
+ci-non-test: verify vulncheck chainsaw-lint yamllint
 
 # Validate the Chainsaw configuration and all E2E test manifests.
 chainsaw-lint:
 	chainsaw lint configuration --file .chainsaw.yaml
 	find e2e -type f -name 'chainsaw-test.yaml' -print0 | xargs -0 -n 1 chainsaw lint test --file
+
+# Lint tracked YAML files outside raw Helm templates.
+yamllint:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	git ls-files -z -- '*.yaml' '*.yml' | xargs -0 yamllint --strict --
 
 # Verify Mise-managed development tools are available
 tools:

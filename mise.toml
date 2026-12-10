@@ -39,6 +39,10 @@ run = "just ci-non-test"
 description = "Validate the Chainsaw configuration and every E2E test manifest."
 run = "just chainsaw-lint"
 
+[tasks.yamllint]
+description = "Lint tracked YAML files outside raw Helm templates"
+run = "just yamllint"
+
 [tasks.lint-chart]
 description = "Run Helm chart linting"
 run = "just lint-chart"
