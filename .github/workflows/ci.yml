@@ -49,6 +49,8 @@ jobs:
              - 'justfile'
              - 'Makefile'
              - 'go.mod'
+             - '**/*.yaml'
+             - '**/*.yml'
             workflow:
              - '.github/workflows/**'
              - '.github/actions/**'
