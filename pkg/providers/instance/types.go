@@ -39,6 +39,7 @@ type Instance struct {
 	PlacementGroup      *linodego.InstancePlacementGroup
 	DiskEncryption      linodego.InstanceDiskEncryption
 	InterfaceGeneration linodego.InterfaceGeneration
+	LKEK8sVersion       string
 }
 
 func NewInstance(_ context.Context, instance *linodego.Instance) *Instance {
