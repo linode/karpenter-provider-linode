@@ -46,7 +46,6 @@ func TestLinodeNodeClassSpecConversion(t *testing.T) {
 			IPv6Options:     &IPv6CreateOptions{EnableSLAAC: new(true)},
 			SwapSize:        new(512),
 			Kubelet:         &KubeletConfiguration{},
-			LKEK8sVersion:   new("v1.32.8+lke13"),
 		},
 	}
 	want := v1beta1.LinodeNodeClassSpec{
@@ -66,8 +65,7 @@ func TestLinodeNodeClassSpecConversion(t *testing.T) {
 			SwapSize:        new(512),
 			Kubelet:         &v1beta1.KubeletConfiguration{},
 		},
-		LKEMode: &v1beta1.LKEMode{LKEK8sVersion: new("v1.32.8+lke13")},
-		Tags:    []string{"env=production"},
+		Tags: []string{"env=production"},
 	}
 
 	hub := &v1beta1.LinodeNodeClass{}

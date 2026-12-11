@@ -209,6 +209,13 @@ func (p *DefaultProvider) Create(ctx context.Context, nodeClass *v1beta1.LinodeN
 		return existingInstance, nil
 	}
 
+	version, err := p.ClusterVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := utils.ValidateTagLengths([]string{v1beta1.LKEK8sVersionTagKey + "=" + version}); err != nil {
+		return nil, fmt.Errorf("validating LKE version tag: %w", err)
+	}
 	poolKey := makePoolKey(nodeClaim.Labels[karpv1.NodePoolLabelKey], instanceType)
 	if err := p.poolBackoff.Check(poolKey, fmt.Sprintf("LKE node pool %s", poolKey)); err != nil {
 		return nil, cloudprovider.NewCreateError(err, "NodePoolBackingOff", fmt.Sprintf("Backing off after repeated LKE node pool API failures: %s", err))
@@ -227,7 +234,7 @@ func (p *DefaultProvider) Create(ctx context.Context, nodeClass *v1beta1.LinodeN
 			return nil, ctx.Err()
 		}
 
-		inst, err := p.attemptCreate(ctx, nodeClass, nodeClaim, tags, instanceType, poolKey, &createdPool, &scaledOnce)
+		inst, err := p.attemptCreate(ctx, nodeClass, nodeClaim, tags, instanceType, poolKey, version, &createdPool, &scaledOnce)
 		poolErr = p.observePoolAttempt(poolKey, err)
 		if err != nil {
 			if isRetryableCreateError(err) || utils.IsRetryableError(err) {
@@ -250,6 +257,21 @@ func (p *DefaultProvider) Create(ctx context.Context, nodeClass *v1beta1.LinodeN
 		"NodePoolProvisioning",
 		fmt.Sprintf("Timed out waiting for LKE instance to become available: %s", lastRetryErr),
 	)
+}
+
+// ClusterVersion retrieves the current control-plane version rather than caching it at startup.
+func (p *DefaultProvider) ClusterVersion(ctx context.Context) (string, error) {
+	if p.clusterID == 0 {
+		return "", fmt.Errorf("LKE cluster ID is not configured")
+	}
+	cluster, err := p.client.GetLKECluster(ctx, p.clusterID)
+	if err != nil {
+		return "", fmt.Errorf("getting LKE cluster %d: %w", p.clusterID, err)
+	}
+	if cluster == nil || cluster.K8sVersion == "" {
+		return "", fmt.Errorf("LKE cluster %d has no Kubernetes version", p.clusterID)
+	}
+	return cluster.K8sVersion, nil
 }
 
 // observePoolAttempt returns the node pool API failure behind an attempt's error, if any. An attempt
@@ -292,7 +314,7 @@ func (p *DefaultProvider) lookupExistingInstance(ctx context.Context, nodeClaim 
 	return p.hydrateInstanceFromLinode(ctx, existingInstance)
 }
 
-func (p *DefaultProvider) attemptCreate(ctx context.Context, nodeClass *v1beta1.LinodeNodeClass, nodeClaim *karpv1.NodeClaim, tags map[string]string, instanceType, poolKey string, createdPool, scaledOnce *bool) (*instance.Instance, error) {
+func (p *DefaultProvider) attemptCreate(ctx context.Context, nodeClass *v1beta1.LinodeNodeClass, nodeClaim *karpv1.NodeClaim, tags map[string]string, instanceType, poolKey, version string, createdPool, scaledOnce *bool) (*instance.Instance, error) {
 	logger := log.FromContext(ctx)
 	var createdInstance *instance.Instance
 	err := p.withPoolLock(ctx, poolKey, func() error {
@@ -306,7 +328,7 @@ func (p *DefaultProvider) attemptCreate(ctx context.Context, nodeClass *v1beta1.
 			return nil
 		}
 
-		pool, err := p.findOrCreatePool(ctx, nodeClass, nodeClaim, tags, instanceType, createdPool)
+		pool, err := p.findOrCreatePool(ctx, nodeClaim, tags, instanceType, version, createdPool)
 		if err != nil {
 			if cloudprovider.IsInsufficientCapacityError(err) {
 				return err
@@ -320,11 +342,21 @@ func (p *DefaultProvider) attemptCreate(ctx context.Context, nodeClass *v1beta1.
 		}
 
 		if worker != nil {
-			claimedInstance, err := p.claimInstance(ctx, worker, nodeClaim, nodeClass, pool)
+			workerVersion := version
+			if p.clusterTier == linodego.LKEVersionEnterprise && pool.K8sVersion != nil {
+				workerVersion = *pool.K8sVersion
+			}
+			workerTags := utils.TagListToMap(worker.Tags)
+			if workerTags[v1beta1.NodeClaimTagKey] == utils.NormalizeNodeClaimTagValue(nodeClaim.Name) {
+				// A retry must retain the version recorded when this worker was first claimed.
+				workerVersion = workerTags[v1beta1.LKEK8sVersionTagKey]
+			}
+			claimedInstance, err := p.claimInstance(ctx, worker, nodeClaim, nodeClass, pool, workerVersion)
 			if err != nil {
 				return fmt.Errorf("%w: claiming instance %d: %w", ErrClaimFailed, worker.ID, err)
 			}
 			createdInstance = instance.NewLKEInstance(claimedInstance.ID, pool.Type, claimedInstance.Tags, p.region, claimedInstance.Created)
+			createdInstance.LKEK8sVersion = workerVersion
 			p.cacheNode(createdInstance)
 			return nil
 		}
@@ -388,7 +420,7 @@ func (p *DefaultProvider) withPoolLock(ctx context.Context, key string, fn func(
 	return fn()
 }
 
-func (p *DefaultProvider) findOrCreatePool(ctx context.Context, nodeClass *v1beta1.LinodeNodeClass, nodeClaim *karpv1.NodeClaim, tags map[string]string, instanceType string, createdPool *bool) (*linodego.LKENodePool, error) {
+func (p *DefaultProvider) findOrCreatePool(ctx context.Context, nodeClaim *karpv1.NodeClaim, tags map[string]string, instanceType, version string, createdPool *bool) (*linodego.LKENodePool, error) {
 	// Step 1: Find existing pool
 	pools, err := p.client.ListLKENodePools(ctx, p.clusterID, nil)
 	if err != nil {
@@ -398,7 +430,7 @@ func (p *DefaultProvider) findOrCreatePool(ctx context.Context, nodeClass *v1bet
 	for i := range pools {
 		pool := &pools[i]
 		if p.matchesPoolKey(pool, instanceType, karpenterNodePoolName) {
-			if err := p.reconcilePoolVersion(ctx, nodeClass, pool); err != nil {
+			if err := p.reconcilePoolVersion(ctx, version, pool); err != nil {
 				return nil, err
 			}
 			return pool, nil
@@ -419,9 +451,7 @@ func (p *DefaultProvider) findOrCreatePool(ctx context.Context, nodeClass *v1bet
 	// Leave FirewallID unset so LKE associates the cluster's default Firewall.
 	// Pool versions and update strategies are Enterprise-only; Standard pools inherit the control-plane version.
 	if p.clusterTier == linodego.LKEVersionEnterprise {
-		if nodeClass.Spec.LKEMode != nil && nodeClass.Spec.LKEMode.LKEK8sVersion != nil {
-			createOpts.K8sVersion = nodeClass.Spec.LKEMode.LKEK8sVersion
-		}
+		createOpts.K8sVersion = &version
 		createOpts.UpdateStrategy = &defaultPoolUpdateStrategy
 	}
 
@@ -482,17 +512,17 @@ func (p *DefaultProvider) matchesPoolKey(pool *linodego.LKENodePool, instanceTyp
 	return tags[karpv1.NodePoolLabelKey] == nodePoolName
 }
 
-// reconcilePoolVersion pins an Enterprise pool to the NodeClass version. Standard pools have no version of their own,
+// reconcilePoolVersion pins an Enterprise pool to the cluster version. Standard pools have no version of their own,
 // and they never report one, so updating them would only repeat a no-op API call on every launch.
-func (p *DefaultProvider) reconcilePoolVersion(ctx context.Context, nodeClass *v1beta1.LinodeNodeClass, pool *linodego.LKENodePool) error {
-	if p.clusterTier != linodego.LKEVersionEnterprise || nodeClass.Spec.LKEMode == nil || nodeClass.Spec.LKEMode.LKEK8sVersion == nil {
+func (p *DefaultProvider) reconcilePoolVersion(ctx context.Context, version string, pool *linodego.LKENodePool) error {
+	if p.clusterTier != linodego.LKEVersionEnterprise {
 		return nil
 	}
-	if pool.K8sVersion != nil && *pool.K8sVersion == *nodeClass.Spec.LKEMode.LKEK8sVersion {
+	if pool.K8sVersion != nil && *pool.K8sVersion == version {
 		return nil
 	}
 	_, err := p.client.UpdateLKENodePool(ctx, p.clusterID, pool.ID, linodego.LKENodePoolUpdateOptions{
-		K8sVersion:     nodeClass.Spec.LKEMode.LKEK8sVersion,
+		K8sVersion:     &version,
 		UpdateStrategy: &defaultPoolUpdateStrategy,
 	})
 	if err != nil {
@@ -592,7 +622,7 @@ func (p *DefaultProvider) findClaimableInstanceEnterprise(ctx context.Context, p
 	return nil, ErrNoClaimableInstance
 }
 
-func (p *DefaultProvider) claimInstance(ctx context.Context, linodeInstance *linodego.Instance, nodeClaim *karpv1.NodeClaim, nodeClass *v1beta1.LinodeNodeClass, pool *linodego.LKENodePool) (*linodego.Instance, error) {
+func (p *DefaultProvider) claimInstance(ctx context.Context, linodeInstance *linodego.Instance, nodeClaim *karpv1.NodeClaim, nodeClass *v1beta1.LinodeNodeClass, pool *linodego.LKENodePool, version string) (*linodego.Instance, error) {
 	newTags := lo.Assign(
 		utils.TagListToMap(linodeInstance.Tags),
 		utils.TagListToMap(pool.Tags),
@@ -601,6 +631,9 @@ func (p *DefaultProvider) claimInstance(ctx context.Context, linodeInstance *lin
 			v1beta1.NodeClaimTagKey: utils.NormalizeNodeClaimTagValue(nodeClaim.Name),
 		},
 	)
+	if version != "" {
+		newTags[v1beta1.LKEK8sVersionTagKey] = version
+	}
 	finalTags := append(utils.MapToTagList(newTags), utils.OpaqueTags(linodeInstance.Tags)...)
 	finalTags = append(finalTags, utils.OpaqueTags(nodeClass.Spec.Tags)...)
 	finalTags = utils.DedupeTags(finalTags)
@@ -652,11 +685,12 @@ func (p *DefaultProvider) hydrateInstanceFromLinode(_ context.Context, linodeIns
 	}
 
 	inst := &instance.Instance{
-		ID:      linodeInstance.ID,
-		Created: linodeInstance.Created,
-		Region:  p.region,
-		Type:    linodeInstance.Type,
-		Tags:    linodeInstance.Tags,
+		ID:            linodeInstance.ID,
+		Created:       linodeInstance.Created,
+		Region:        p.region,
+		Type:          linodeInstance.Type,
+		Tags:          linodeInstance.Tags,
+		LKEK8sVersion: utils.TagListToMap(linodeInstance.Tags)[v1beta1.LKEK8sVersionTagKey],
 	}
 	p.cacheNode(inst)
 	return inst, nil

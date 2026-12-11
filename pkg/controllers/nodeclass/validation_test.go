@@ -17,7 +17,6 @@ limitations under the License.
 package nodeclass_test
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -26,7 +25,6 @@ import (
 
 	v1 "github.com/linode/karpenter-provider-linode/pkg/apis/v1beta1"
 	"github.com/linode/karpenter-provider-linode/pkg/controllers/nodeclass"
-	"github.com/linode/karpenter-provider-linode/pkg/fake"
 	"github.com/linode/karpenter-provider-linode/pkg/operator/options"
 	"github.com/linode/karpenter-provider-linode/pkg/test"
 
@@ -58,6 +56,7 @@ var _ = Describe("NodeClass Validation", func() {
 		Entry("nodeclass key", "karpenter.k8s.linode/linodenodeclass=test"),
 		Entry("lke managed key", "karpenter.k8s.linode/lke-managed=true"),
 		Entry("nodeclaim key", "karpenter.sh/nodeclaim=test"),
+		Entry("LKE version key", "lke-k8s-version=test"),
 		Entry("cluster name key", "lke-cluster-name=test"),
 		Entry("Name key", "Name=test"),
 	)
@@ -146,23 +145,6 @@ var _ = Describe("NodeClass Validation", func() {
 		Expect(nodeClass.StatusConditions().Get(status.ConditionReady).IsFalse()).To(BeTrue())
 	})
 
-	It("should fail validation when LKE-only fields are set in instance mode", func() {
-		mode := "instance"
-		ctx = options.ToContext(ctx, test.Options(test.OptionsFields{Mode: &mode}))
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.31.9+lke7")}
-
-		ExpectApplied(ctx, env.Client, nodeClass)
-		err := ExpectObjectReconcileFailed(ctx, env.Client, controller, nodeClass)
-		Expect(err).To(HaveOccurred())
-
-		nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-		condition := nodeClass.StatusConditions().Get(v1.ConditionTypeValidationSucceeded)
-		Expect(condition.IsFalse()).To(BeTrue())
-		Expect(condition.Reason).To(Equal(nodeclass.ConditionReasonUnsupportedLKEFields))
-		Expect(condition.Message).To(ContainSubstring("lkeK8sVersion"))
-		Expect(nodeClass.StatusConditions().Get(status.ConditionReady).IsFalse()).To(BeTrue())
-	})
-
 	It("should allow instance-only fields when not in LKE mode", func() {
 		mode := "instance"
 		ctx = options.ToContext(ctx, test.Options(test.OptionsFields{Mode: &mode}))
@@ -183,7 +165,6 @@ var _ = Describe("NodeClass Validation", func() {
 	It("should reject overlong user tags before LKE API validation", func() {
 		tag := "env=" + strings.Repeat("a", 47)
 		nodeClass.Spec.Tags = []string{tag}
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.31.9+lke7")}
 
 		ExpectApplied(ctx, env.Client, nodeClass)
 		err := ExpectObjectReconcileFailed(ctx, env.Client, controller, nodeClass)
@@ -195,7 +176,6 @@ var _ = Describe("NodeClass Validation", func() {
 	It("should reject an overlong generated cluster tag before LKE API validation", func() {
 		clusterName := strings.Repeat("c", 23)
 		ctx = options.ToContext(ctx, test.Options(test.OptionsFields{ClusterName: &clusterName}))
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.31.9+lke7")}
 
 		ExpectApplied(ctx, env.Client, nodeClass)
 		err := ExpectObjectReconcileFailed(ctx, env.Client, controller, nodeClass)
@@ -215,7 +195,6 @@ var _ = Describe("NodeClass Validation", func() {
 		overlongUserTag := "env=" + strings.Repeat("a", 47)
 		overlongClusterTag := "kubernetes.io/cluster/" + clusterName + "=owned"
 		nodeClass.Spec.Tags = []string{restrictedTag, overlongUserTag}
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.31.9+lke7")}
 
 		ExpectApplied(ctx, env.Client, nodeClass)
 		err := ExpectObjectReconcileFailed(ctx, env.Client, controller, nodeClass)
@@ -232,50 +211,6 @@ var _ = Describe("NodeClass Validation", func() {
 		Expect(condition.Message).To(ContainSubstring(overlongClusterTag))
 		Expect(linodeEnv.LinodeAPI.GetLKEClusterBehavior.Calls()).To(Equal(0))
 	})
-
-	DescribeTable("should accept lkeK8sVersion when it matches the control plane",
-		func(tier linodego.LKEVersionTier, version string) {
-			nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
-			linodeEnv.LinodeAPI.ClusterTier = tier
-			linodeEnv.LinodeAPI.ClusterVersion = version
-
-			ExpectApplied(ctx, env.Client, nodeClass)
-			res := ExpectObjectReconciled(ctx, env.Client, controller, nodeClass)
-			nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-
-			Expect(res.RequeueAfter).To(Equal(10 * time.Minute))
-			Expect(nodeClass.StatusConditions().Get(v1.ConditionTypeValidationSucceeded).IsTrue()).To(BeTrue())
-			Expect(nodeClass.StatusConditions().Get(status.ConditionReady).IsTrue()).To(BeTrue())
-			Expect(linodeEnv.EventRecorder.Events()).To(BeEmpty())
-		},
-		Entry("Standard tier", linodego.LKEVersionStandard, fake.DefaultClusterVersion),
-		Entry("Enterprise tier", linodego.LKEVersionEnterprise, "v1.31.9+lke7"),
-	)
-
-	DescribeTable("should set ValidationSucceeded false when lkeK8sVersion does not match the control plane",
-		func(tier linodego.LKEVersionTier, clusterVersion, desired string) {
-			nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(desired)}
-			linodeEnv.LinodeAPI.ClusterTier = tier
-			linodeEnv.LinodeAPI.ClusterVersion = clusterVersion
-
-			ExpectApplied(ctx, env.Client, nodeClass)
-			res := ExpectObjectReconciled(ctx, env.Client, controller, nodeClass)
-			nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-
-			Expect(res.RequeueAfter).To(Equal(time.Minute))
-			condition := nodeClass.StatusConditions().Get(v1.ConditionTypeValidationSucceeded)
-			Expect(condition.IsFalse()).To(BeTrue())
-			Expect(condition.Reason).To(Equal(nodeclass.ConditionReasonLKEK8sVersionControlPlaneMismatch))
-			Expect(condition.Message).To(ContainSubstring(fmt.Sprintf("control plane version %q", clusterVersion)))
-			Expect(nodeClass.StatusConditions().Get(status.ConditionReady).IsFalse()).To(BeTrue())
-			Expect(linodeEnv.EventRecorder.Calls(nodeclass.ConditionReasonLKEK8sVersionControlPlaneMismatch)).To(Equal(1))
-		},
-		Entry("Standard tier, invalid version", linodego.LKEVersionStandard, fake.DefaultClusterVersion, "notaversion"),
-		Entry("Standard tier, different version", linodego.LKEVersionStandard, fake.DefaultClusterVersion, "1.32"),
-		Entry("Enterprise tier, invalid version", linodego.LKEVersionEnterprise, "v1.31.9+lke7", "notaversion"),
-		Entry("Enterprise tier, different version", linodego.LKEVersionEnterprise, "v1.31.9+lke7", "v1.32.8+lke13"),
-		Entry("Enterprise tier, different LKE build", linodego.LKEVersionEnterprise, "v1.31.9+lke7", "v1.31.9+lke8"),
-	)
 
 	DescribeTable("should reject firewallID in LKE mode",
 		func(tier linodego.LKEVersionTier) {
@@ -298,67 +233,4 @@ var _ = Describe("NodeClass Validation", func() {
 		Entry("Enterprise tier", linodego.LKEVersionEnterprise),
 	)
 
-	It("should not look up the cluster when lkeK8sVersion is not set", func() {
-		linodeEnv.LinodeAPI.ClusterTier = linodego.LKEVersionStandard
-
-		ExpectApplied(ctx, env.Client, nodeClass)
-		ExpectObjectReconciled(ctx, env.Client, controller, nodeClass)
-		nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-
-		Expect(nodeClass.StatusConditions().Get(v1.ConditionTypeValidationSucceeded).IsTrue()).To(BeTrue())
-		Expect(linodeEnv.LinodeAPI.GetLKEClusterBehavior.Calls()).To(Equal(0))
-	})
-
-	It("should return an error on transient GetLKECluster failures without setting a false condition", func() {
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.31.9+lke7")}
-		linodeEnv.LinodeAPI.ClusterTier = linodego.LKEVersionEnterprise
-		linodeEnv.LinodeAPI.GetLKEClusterBehavior.Error.Set(fmt.Errorf("boom"))
-
-		ExpectApplied(ctx, env.Client, nodeClass)
-		err := ExpectObjectReconcileFailed(ctx, env.Client, controller, nodeClass)
-		Expect(err).To(HaveOccurred())
-
-		nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-		Expect(nodeClass.StatusConditions().Get(v1.ConditionTypeValidationSucceeded).IsFalse()).To(BeFalse())
-		Expect(linodeEnv.EventRecorder.Events()).To(BeEmpty())
-	})
-
-	It("should return an error without calling the Linode API when the LKE cluster ID is not configured", func() {
-		controller = nodeclass.NewController(
-			env.Client,
-			cloudProvider,
-			linodeEnv.EventRecorder,
-			fake.DefaultRegion,
-			0,
-			linodeEnv.InstanceTypesProvider,
-			linodeEnv.LinodeAPI,
-			linodeEnv.ValidationCache,
-			options.FromContext(ctx).DisableDryRun,
-		)
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.31.9+lke7")}
-
-		ExpectApplied(ctx, env.Client, nodeClass)
-		err := ExpectObjectReconcileFailed(ctx, env.Client, controller, nodeClass)
-		Expect(err).To(MatchError(ContainSubstring("LKE cluster ID is not configured")))
-		Expect(linodeEnv.LinodeAPI.GetLKEClusterBehavior.Calls()).To(Equal(0))
-	})
-
-	It("should revalidate lkeK8sVersion on spec updates", func() {
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.32.8+lke13")}
-		linodeEnv.LinodeAPI.ClusterTier = linodego.LKEVersionEnterprise
-		linodeEnv.LinodeAPI.ClusterVersion = "v1.31.9+lke7"
-
-		ExpectApplied(ctx, env.Client, nodeClass)
-		ExpectObjectReconciled(ctx, env.Client, controller, nodeClass)
-		nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-		Expect(nodeClass.StatusConditions().Get(v1.ConditionTypeValidationSucceeded).IsFalse()).To(BeTrue())
-
-		nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.31.9+lke7")}
-		ExpectApplied(ctx, env.Client, nodeClass)
-		ExpectObjectReconciled(ctx, env.Client, controller, nodeClass)
-		nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-
-		Expect(nodeClass.StatusConditions().Get(v1.ConditionTypeValidationSucceeded).IsTrue()).To(BeTrue())
-		Expect(nodeClass.StatusConditions().Get(status.ConditionReady).IsTrue()).To(BeTrue())
-	})
 })

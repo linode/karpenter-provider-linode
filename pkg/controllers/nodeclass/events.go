@@ -35,13 +35,3 @@ func WaitingOnNodeClaimTerminationEvent(nodeClass *v1beta1.LinodeNodeClass, name
 		DedupeValues:   []string{string(nodeClass.UID)},
 	}
 }
-
-func LKEValidationFailedEvent(nodeClass *v1beta1.LinodeNodeClass, reason, message string) events.Event {
-	return events.Event{
-		InvolvedObject: nodeClass,
-		Type:           corev1.EventTypeWarning,
-		Reason:         reason,
-		Message:        message,
-		DedupeValues:   []string{string(nodeClass.UID), reason},
-	}
-}

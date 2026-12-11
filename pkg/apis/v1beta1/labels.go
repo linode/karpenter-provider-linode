@@ -67,6 +67,8 @@ var (
 	LabelNodeClass                           = apis.Group + "/linodenodeclass"
 	AnnotationLinodeNodeClassHash            = apis.Group + "/linodenodeclass-hash"
 	AnnotationLinodeNodeClassHashVersion     = apis.Group + "/linodenodeclass-hash-version"
+	AnnotationLKEK8sVersion                  = apis.Group + "/lke-k8s-version"
+	LKEK8sVersionTagKey                      = "lke-k8s-version"
 	LabelInstanceTransfer                    = apis.Group + "/instance-transfer"
 	LabelInstanceNetworkOut                  = apis.Group + "/instance-network-out"
 	LabelInstanceCPU                         = apis.Group + "/instance-cpu"
