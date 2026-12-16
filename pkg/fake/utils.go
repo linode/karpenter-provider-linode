@@ -20,7 +20,7 @@ import (
 	"fmt"
 
 	"github.com/Pallinder/go-randomdata"
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 )
 
 func InstanceID() int {

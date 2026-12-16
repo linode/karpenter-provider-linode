@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"github.com/mitchellh/hashstructure/v2"
 	"github.com/samber/lo"
 	corev1 "k8s.io/api/core/v1"

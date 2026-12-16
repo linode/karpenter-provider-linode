@@ -23,7 +23,7 @@ import (
 	"testing"
 	"unique"
 
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"github.com/patrickmn/go-cache"
 	resourcev1 "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

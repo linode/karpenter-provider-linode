@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1 "github.com/linode/karpenter-provider-linode/pkg/apis/v1beta1"
