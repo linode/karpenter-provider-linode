@@ -30,7 +30,7 @@ import (
 	"time"
 
 	"github.com/awslabs/operatorpkg/option"
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"github.com/patrickmn/go-cache"
 	"github.com/samber/lo"
 	corev1 "k8s.io/api/core/v1"
@@ -908,13 +908,13 @@ func (p *DefaultProvider) findLKENodePoolFromLinodeInstanceID(ctx context.Contex
 		}
 		return nil, err
 	}
-	for _, pool := range pools {
-		if !isKarpenterManagedPool(&pool) {
+	for i := range pools {
+		if !isKarpenterManagedPool(&pools[i]) {
 			continue
 		}
-		for _, node := range pool.Linodes {
+		for _, node := range pools[i].Linodes {
 			if node.InstanceID == instanceID {
-				return &pool, nil
+				return &pools[i], nil
 			}
 		}
 	}

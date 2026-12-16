@@ -32,7 +32,7 @@ import (
 	"time"
 
 	"github.com/awslabs/operatorpkg/serrors"
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"github.com/patrickmn/go-cache"
 	"github.com/samber/lo"
 	"sigs.k8s.io/controller-runtime/pkg/log"
