@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/karpenter/pkg/utils/atomic"
 )
@@ -629,7 +629,7 @@ func (l *LinodeClient) GetLKENodePool(_ context.Context, clusterID, poolID int) 
 	return *pool, err
 }
 
-//nolint:gocognit,cyclop,gocritic // see https://pkg.go.dev/github.com/linode/linodego/v2#Client.UpdateLKENodePool for hugeParam
+//nolint:gocognit,cyclop,gocritic // see https://pkg.go.dev/github.com/linode/linodego/v3#Client.UpdateLKENodePool for hugeParam
 func (l *LinodeClient) UpdateLKENodePool(_ context.Context, clusterID, poolID int, opts linodego.LKENodePoolUpdateOptions) (*linodego.LKENodePool, error) {
 	params := struct {
 		ClusterID int

@@ -20,7 +20,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/linode/karpenter-provider-linode/pkg/apis/v1beta1"

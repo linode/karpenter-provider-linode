@@ -24,7 +24,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"sigs.k8s.io/karpenter/pkg/operator"
 )
 

@@ -24,7 +24,7 @@ import (
 
 	"github.com/awslabs/operatorpkg/option"
 	"github.com/google/uuid"
-	"github.com/linode/linodego/v2"
+	"github.com/linode/linodego/v3"
 	"github.com/patrickmn/go-cache"
 	"github.com/samber/lo"
 	karpv1 "sigs.k8s.io/karpenter/pkg/apis/v1"
