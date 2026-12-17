@@ -15,7 +15,7 @@ CLUSTER_ACL_FLAGS := env("CLUSTER_ACL_FLAGS", '--acl.enabled true --acl.addresse
 K8S_VERSION := env("K8S_VERSION", if CLUSTER_TIER == "standard" {
     "1.37"
 } else {
-    "v1.36.5+lke9"
+    "v1.36.8+lke1"
 })
 
 ## Inject the app version into operator.Version
