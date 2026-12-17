@@ -116,15 +116,7 @@ type InstanceMode struct {
 }
 
 // LKEMode contains configuration for LKE node pools.
-type LKEMode struct {
-	// lkeK8sVersion is the Kubernetes version for LKE node pools.
-	// Only used in LKE mode.
-	// The value must exactly match the LKE cluster control plane version (as reported
-	// by the Linode API), so upgrade the control plane before changing this field.
-	// Otherwise validation fails and replacement NodeClaims won't be launched.
-	// +optional
-	LKEK8sVersion *string `json:"lkeK8sVersion,omitempty"`
-}
+type LKEMode struct{}
 
 type InstanceCreatePlacementGroupOptions struct {
 	// ID is the Linode Placement Group ID to launch the instance in.

@@ -49,9 +49,6 @@ func Convert_v1alpha1_LinodeNodeClassSpec_To_v1beta1_LinodeNodeClassSpec(in *Lin
 	*out = v1beta1.LinodeNodeClassSpec{
 		Tags: in.Tags,
 	}
-	if in.LKEK8sVersion != nil {
-		out.LKEMode = &v1beta1.LKEMode{LKEK8sVersion: in.LKEK8sVersion}
-	}
 	if !hasInstanceModeFields(in) {
 		return nil
 	}
@@ -108,9 +105,6 @@ func Convert_v1alpha1_LinodeNodeClassSpec_To_v1beta1_LinodeNodeClassSpec(in *Lin
 func Convert_v1beta1_LinodeNodeClassSpec_To_v1alpha1_LinodeNodeClassSpec(in *v1beta1.LinodeNodeClassSpec, out *LinodeNodeClassSpec, s apiconversion.Scope) error {
 	*out = LinodeNodeClassSpec{
 		Tags: in.Tags,
-	}
-	if in.LKEMode != nil {
-		out.LKEK8sVersion = in.LKEMode.LKEK8sVersion
 	}
 	if in.InstanceMode == nil {
 		return nil

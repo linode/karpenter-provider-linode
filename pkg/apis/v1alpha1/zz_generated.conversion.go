@@ -639,7 +639,6 @@ func autoConvert_v1alpha1_LinodeNodeClassSpec_To_v1beta1_LinodeNodeClassSpec(in 
 	// WARNING: in.IPv6Options requires manual conversion: does not exist in peer-type
 	// WARNING: in.SwapSize requires manual conversion: does not exist in peer-type
 	// WARNING: in.Kubelet requires manual conversion: does not exist in peer-type
-	// WARNING: in.LKEK8sVersion requires manual conversion: does not exist in peer-type
 	return nil
 }
 

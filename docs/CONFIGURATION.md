@@ -48,6 +48,7 @@ The provider can operate in two distinct modes, controlled by the `KARPENTER_MOD
 * **Default Mode.**
 * Provisions nodes by creating **LKE Node Pools** with a count of 1.
 * The nodes are automatically joined to your LKE cluster.
+* Node pools use the cluster's current Kubernetes version. NodeClaims record the version used when claiming a worker and drift when it changes; existing NodeClaims without a version annotation also drift so they can be replaced. Enterprise pool updates use `on_recycle`. The version is recorded in the provider-managed `lke-k8s-version` instance tag to preserve it across retries; it is not an independent kubelet version check.
 * Excludes Nanode plans, which [LKE does not support](https://techdocs.akamai.com/cloud-computing/docs/manage-nodes-and-node-pools#add-a-node-pool), from the instance-type catalog.
 * **Pros**: Simplest setup, managed by LKE.
 * **Cons**: Limited customization (cannot use custom images or advanced networking/storage options usually available to raw Linodes). Instance-only `LinodeNodeClass` fields are rejected in this mode.
@@ -81,14 +82,13 @@ lowest observed capacity per resource.
 
 ### Field Reference
 
-Fields marked **Instance** or **LKE** are only meaningful in that mode. Setting an **Instance**-only field while running in `lke` mode (or an **LKE**-only field while running in `instance` mode) is rejected: the `LinodeNodeClass` reports `ValidationSucceeded=False` with reason `UnsupportedInstanceFields` or `UnsupportedLKEFields` (listing the offending fields) and does not become `Ready`.
+Fields marked **Instance** are only meaningful in that mode. Setting an **Instance**-only field while running in `lke` mode is rejected: the `LinodeNodeClass` reports `ValidationSucceeded=False` with reason `UnsupportedInstanceFields` and does not become `Ready`. Remove the obsolete `lkeK8sVersion` field from existing manifests; the cluster version is discovered automatically.
 
 | Field | Type | Supported Modes | Description |
 | ------- | ------ | ----------------- | ------------- |
 | `tags` | `[]string` | **All** | Tags to apply to Linode instances. Each complete tag is limited to 50 characters. In LKE mode, user tags are reconciled directly on instances; generated Karpenter-managed pool tags also must fit the limit and are rejected rather than shortened. |
 | `instanceMode.firewallID` | `int` | **Instance** | The ID of the Cloud Firewall to attach to a directly created Linode instance. Rejected in `lke` mode; LKE node pools use the cluster's default Firewall. |
 | `instanceMode.kubelet` | `object` | **Instance** | Kubelet settings (e.g. `kubeReserved`, `systemReserved`, eviction thresholds). Used for Karpenter's instance allocatable capacity and ephemeral storage estimates; the provider does not push them to nodes. |
-| `lkeMode.lkeK8sVersion` | `string` | **LKE** | Specific Kubernetes version for LKE worker nodes. Must exactly match the cluster control plane version reported by the Linode API (e.g. `v1.34.6+lke2` on Enterprise); otherwise the NodeClass reports `ValidationSucceeded=False` with reason `LKEK8sVersionControlPlaneMismatch` and no NodeClaims are launched. Upgrade the control plane first. For Enterprise clusters, the update strategy automatically defaults to `on_recycle`. Rejected in `instance` mode. |
 | `instanceMode.image` | `string` | **Instance** | The Image ID to deploy (default: `linode/ubuntu22.04`). Rejected in `lke` mode. |
 | `instanceMode.authorizedKeys` | `[]string` | **Instance** | SSH Public Keys to add to the `root` user. Rejected in `lke` mode. |
 | `instanceMode.authorizedUsers` | `[]string` | **Instance** | List of Linode usernames whose SSH keys will be added. Rejected in `lke` mode. |

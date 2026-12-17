@@ -122,6 +122,9 @@ func (c *CloudProvider) Create(ctx context.Context, nodeClaim *karpv1.NodeClaim)
 		v1beta1.AnnotationLinodeNodeClassHash:        nodeClass.Hash(),
 		v1beta1.AnnotationLinodeNodeClassHashVersion: v1beta1.LinodeNodeClassHashVersion,
 	})
+	if options.FromContext(ctx).Mode == "lke" {
+		nc.Annotations[v1beta1.AnnotationLKEK8sVersion] = inst.LKEK8sVersion
+	}
 	return nc, nil
 }
 
@@ -229,7 +232,25 @@ func (c *CloudProvider) IsDrifted(ctx context.Context, nodeClaim *karpv1.NodeCla
 		return "", fmt.Errorf("resolving nodeclass, %w", err)
 	}
 
-	return c.isNodeClassDrifted(ctx, nodeClaim, nodePool, nodeClass), nil
+	if reason := c.isNodeClassDrifted(ctx, nodeClaim, nodePool, nodeClass); reason != "" {
+		return reason, nil
+	}
+	if options.FromContext(ctx).Mode == "lke" {
+		provider, ok := c.nodeProvider.(interface {
+			ClusterVersion(context.Context) (string, error)
+		})
+		if !ok {
+			return "", fmt.Errorf("LKE provider does not support cluster version discovery")
+		}
+		version, err := provider.ClusterVersion(ctx)
+		if err != nil {
+			return "", fmt.Errorf("determining LKE version for drift: %w", err)
+		}
+		if nodeClaim.Annotations[v1beta1.AnnotationLKEK8sVersion] != version {
+			return LKEVersionDrift, nil
+		}
+	}
+	return "", nil
 }
 
 // Name returns the CloudProvider implementation name.

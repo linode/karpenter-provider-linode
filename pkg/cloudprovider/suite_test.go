@@ -18,6 +18,7 @@ package cloudprovider_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -44,7 +45,6 @@ import (
 	"github.com/linode/karpenter-provider-linode/pkg/apis"
 	v1 "github.com/linode/karpenter-provider-linode/pkg/apis/v1beta1"
 	"github.com/linode/karpenter-provider-linode/pkg/cloudprovider"
-	nodeclasscontroller "github.com/linode/karpenter-provider-linode/pkg/controllers/nodeclass"
 	"github.com/linode/karpenter-provider-linode/pkg/fake"
 	"github.com/linode/karpenter-provider-linode/pkg/operator/options"
 	"github.com/linode/karpenter-provider-linode/pkg/test"
@@ -597,6 +597,7 @@ var _ = Describe("CloudProvider LKE Mode", func() {
 				v1.AnnotationLinodeNodeClassHash,
 				v1.AnnotationLinodeNodeClassHashVersion,
 			))
+			Expect(cloudProviderNodeClaim.Annotations[v1.AnnotationLKEK8sVersion]).To(Equal(fake.DefaultClusterVersion))
 		})
 
 		It("should return NodeClassNotReady error when LKENodeClass is not ready", func() {
@@ -607,30 +608,34 @@ var _ = Describe("CloudProvider LKE Mode", func() {
 			Expect(corecloudprovider.IsNodeClassNotReadyError(err)).To(BeTrue())
 		})
 
-		It("should return NodeClassNotReady when lkeK8sVersion validation marks the NodeClass not ready", func() {
-			lkeNodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new("v1.32.8+lke13")}
-			linodeEnv.LinodeAPI.ClusterTier = linodego.LKEVersionStandard
+	})
 
-			nodeClassController := nodeclasscontroller.NewController(
-				env.Client,
-				cloudProvider,
-				linodeEnv.EventRecorder,
-				fake.DefaultRegion,
-				fake.DefaultClusterID,
-				linodeEnv.InstanceTypesProvider,
-				linodeEnv.LinodeAPI,
-				linodeEnv.ValidationCache,
-				options.FromContext(ctx).DisableDryRun,
-			)
-			ExpectApplied(ctx, env.Client, lkeNodePool, lkeNodeClass, lkeNodeClaim)
-			ExpectObjectReconciled(ctx, env.Client, nodeClassController, lkeNodeClass)
+	Context("Version drift", func() {
+		BeforeEach(func() {
+			ExpectApplied(ctx, env.Client, lkeNodePool, lkeNodeClass)
+		})
 
-			lkeNodeClass = ExpectExists(ctx, env.Client, lkeNodeClass)
-			Expect(lkeNodeClass.StatusConditions().Get(opstatus.ConditionReady).IsFalse()).To(BeTrue())
+		It("detects control plane upgrades and missing annotations", func() {
+			lkeNodeClaim.Annotations = map[string]string{v1.AnnotationLKEK8sVersion: fake.DefaultClusterVersion}
+			reason, err := cloudProvider.IsDrifted(ctx, lkeNodeClaim)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(reason).To(BeEmpty())
 
-			_, err := cloudProvider.Create(ctx, lkeNodeClaim)
-			Expect(err).To(HaveOccurred())
-			Expect(corecloudprovider.IsNodeClassNotReadyError(err)).To(BeTrue())
+			linodeEnv.LinodeAPI.ClusterVersion = "v1.99.0+lke2"
+			reason, err = cloudProvider.IsDrifted(ctx, lkeNodeClaim)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(reason).To(Equal(cloudprovider.LKEVersionDrift))
+
+			delete(lkeNodeClaim.Annotations, v1.AnnotationLKEK8sVersion)
+			reason, err = cloudProvider.IsDrifted(ctx, lkeNodeClaim)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(reason).To(Equal(cloudprovider.LKEVersionDrift))
+		})
+
+		It("returns cluster lookup errors instead of guessing drift", func() {
+			linodeEnv.LinodeAPI.GetLKEClusterBehavior.Error.Set(fmt.Errorf("cluster unavailable"))
+			_, err := cloudProvider.IsDrifted(ctx, lkeNodeClaim)
+			Expect(err).To(MatchError(ContainSubstring("cluster unavailable")))
 		})
 	})
 

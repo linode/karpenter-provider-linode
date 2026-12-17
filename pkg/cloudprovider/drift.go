@@ -27,7 +27,8 @@ import (
 )
 
 const (
-	NodeClassDrift cloudprovider.DriftReason = "NodeClassDrift"
+	NodeClassDrift  cloudprovider.DriftReason = "NodeClassDrift"
+	LKEVersionDrift cloudprovider.DriftReason = "LKEVersionDrift"
 )
 
 func (c *CloudProvider) isNodeClassDrifted(_ context.Context, nodeClaim *karpv1.NodeClaim, _ *karpv1.NodePool, nodeClass *v1beta1.LinodeNodeClass) cloudprovider.DriftReason {

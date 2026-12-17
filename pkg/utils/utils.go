@@ -58,6 +58,7 @@ var restrictedTagKeys = map[string]struct{}{
 	v1beta1.LabelNodeClass:       {},
 	v1beta1.LabelLKEManaged:      {},
 	v1beta1.NodeClaimTagKey:      {},
+	v1beta1.LKEK8sVersionTagKey:  {},
 	v1beta1.LKEClusterNameTagKey: {},
 	v1beta1.NameTagKey:           {},
 }

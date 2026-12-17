@@ -548,8 +548,9 @@ var _ = Describe("LKENodeProvider", func() {
 					pool := &linodego.LKENodePool{ID: poolID, Type: standardNodeType, Tags: poolTags, Linodes: []linodego.LKENodePoolLinode{{InstanceID: instanceID, ID: "node-3001"}}}
 					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), pool)
 					now := time.Now()
-					inst := linodego.Instance{ID: instanceID, Tags: append(poolTags, nodeClaimTag), Created: &now}
+					inst := linodego.Instance{ID: instanceID, Tags: append(poolTags, nodeClaimTag, v1.LKEK8sVersionTagKey+"=1.30"), Created: &now}
 					linodeEnv.LinodeAPI.Instances.Store(instanceID, inst)
+					linodeEnv.LinodeAPI.ClusterVersion = "1.31"
 
 					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
 					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
@@ -560,6 +561,7 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(err).ToNot(HaveOccurred())
 					Expect(node).ToNot(BeNil())
 					Expect(node.ID).To(Equal(instanceID))
+					Expect(node.LKEK8sVersion).To(Equal("1.30"))
 					Expect(linodeEnv.LinodeAPI.CreateLKENodePoolBehavior.Calls()).To(Equal(0))
 
 					updatedInst, _ := linodeEnv.LinodeAPI.Instances.Load(instanceID)
@@ -1252,25 +1254,7 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(input.Opts.UpdateStrategy).To(BeNil())
 				})
 
-				It("should omit the Kubernetes version and update strategy when creating a pool with lkeK8sVersion set", func() {
-					version := fake.DefaultClusterVersion
-					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
-
-					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
-					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
-					instanceTypes, err := linodeEnv.InstanceTypesProvider.List(ctx, nodeClass)
-					Expect(err).ToNot(HaveOccurred())
-
-					_, _ = linodeEnv.LKENodeProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
-
-					input := linodeEnv.LinodeAPI.CreateLKENodePoolBehavior.CalledWithInput.At(0)
-					Expect(input.Opts.K8sVersion).To(BeNil())
-					Expect(input.Opts.UpdateStrategy).To(BeNil())
-				})
-
 				It("should not update an existing pool's Kubernetes version", func() {
-					version := fake.DefaultClusterVersion
-					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
 
 					poolID := 311
 					poolTags := []string{
@@ -1371,7 +1355,7 @@ var _ = Describe("LKENodeProvider", func() {
 
 					poolID, instanceID := 201, 3001
 					linodeEnv.LinodeAPI.NodePools.Store(fmt.Sprintf("%d-%d", fake.DefaultClusterID, poolID), &linodego.LKENodePool{
-						ID: poolID, Type: cheapestType.Name, Count: 1, Tags: enterprisePoolTags(nodePoolObj.Name),
+						ID: poolID, Type: cheapestType.Name, Count: 1, Tags: enterprisePoolTags(nodePoolObj.Name), K8sVersion: new(fake.DefaultClusterVersion),
 					})
 					now := time.Now()
 					listedInstance := linodego.Instance{
@@ -1379,7 +1363,7 @@ var _ = Describe("LKENodeProvider", func() {
 						LKEClusterID: fake.DefaultClusterID, Created: &now,
 					}
 					claimedInstance := listedInstance
-					claimedInstance.Tags = append(slices.Clone(listedInstance.Tags), utils.NodeClaimTag(ownerName))
+					claimedInstance.Tags = append(slices.Clone(listedInstance.Tags), utils.NodeClaimTag(ownerName), v1.LKEK8sVersionTagKey+"=1.30")
 					linodeEnv.LinodeAPI.Instances.Store(instanceID, claimedInstance)
 					if listedTag {
 						listedInstance = claimedInstance
@@ -1398,6 +1382,7 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(node).ToNot(BeNil())
 					// The reused worker goes through the normal claim path, so it gets the NodeClass tags.
 					Expect(node.Tags).To(ContainElements(utils.NodeClaimTag(nodeClaim.Name), "team=platform"))
+					Expect(node.LKEK8sVersion).To(Equal("1.30"))
 					Expect(linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.Calls()).To(BeZero())
 					Expect(linodeEnv.LinodeAPI.UpdateInstanceBehavior.Calls()).To(Equal(1))
 				},
@@ -2180,9 +2165,9 @@ var _ = Describe("LKENodeProvider", func() {
 			Context("Create options", func() {
 				It("should omit the NodeClass firewall ID while propagating the Kubernetes version", func() {
 					firewallID := 123
-					version := fake.DefaultClusterVersion
+					version := "v1.34.6+lke2"
+					linodeEnv.LinodeAPI.ClusterVersion = version
 					nodeClass.Spec.InstanceMode = &v1.InstanceMode{FirewallID: new(firewallID)}
-					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
 
 					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
 					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
@@ -2210,7 +2195,6 @@ var _ = Describe("LKENodeProvider", func() {
 
 				It("should update an existing pool to the desired kubernetes version before reuse", func() {
 					version := fake.DefaultClusterVersion
-					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
 
 					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
 					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
@@ -2239,8 +2223,9 @@ var _ = Describe("LKENodeProvider", func() {
 					linodeEnv.LinodeAPI.Instances.Store(claimable.ID, claimable)
 					enqueueListInstances(linodeEnv, []linodego.Instance{}, []linodego.Instance{claimable})
 
-					_, err = enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
+					node, err := enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
 					Expect(err).ToNot(HaveOccurred())
+					Expect(node.LKEK8sVersion).To(Equal(oldVersion))
 
 					input := linodeEnv.LinodeAPI.UpdateLKENodePoolBehavior.CalledWithInput.At(0)
 					Expect(input.PoolID).To(Equal(poolID))
@@ -2250,9 +2235,18 @@ var _ = Describe("LKENodeProvider", func() {
 					Expect(*input.Opts.UpdateStrategy).To(Equal(linodego.LKENodePoolOnRecycle))
 				})
 
+				It("should fail before creating a pool when the cluster version cannot be retrieved", func() {
+					linodeEnv.LinodeAPI.GetLKEClusterBehavior.Error.Set(fmt.Errorf("cluster unavailable"))
+					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
+					instanceTypes, err := linodeEnv.InstanceTypesProvider.List(ctx, nodeClass)
+					Expect(err).NotTo(HaveOccurred())
+					_, err = enterpriseProvider.Create(ctx, nodeClass, nodeClaim, map[string]string{}, instanceTypes)
+					Expect(err).To(MatchError(ContainSubstring("cluster unavailable")))
+					Expect(linodeEnv.LinodeAPI.CreateLKENodePoolBehavior.Calls()).To(BeZero())
+				})
+
 				It("should not update an existing pool already at the desired kubernetes version", func() {
 					version := fake.DefaultClusterVersion
-					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
 
 					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
 					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
@@ -2285,8 +2279,6 @@ var _ = Describe("LKENodeProvider", func() {
 				})
 
 				It("should not classify pool-version reconciliation errors as capacity", func() {
-					version := fake.DefaultClusterVersion
-					nodeClass.Spec.LKEMode = &v1.LKEMode{LKEK8sVersion: new(version)}
 					ExpectApplied(ctx, env.Client, nodeClaim, nodePoolObj, nodeClass)
 					nodeClass = ExpectExists(ctx, env.Client, nodeClass)
 					instanceTypes, err := linodeEnv.InstanceTypesProvider.List(ctx, nodeClass)
