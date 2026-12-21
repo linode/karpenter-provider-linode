@@ -39,25 +39,16 @@ import (
 	"github.com/linode/karpenter-provider-linode/pkg/utils"
 )
 
-const (
-	requeueAfterTime = 10 * time.Minute
-	// Requeue failed lkeK8sVersion checks quickly so readiness flips soon after an
-	// external LKE control-plane upgrade becomes visible in the Linode API.
-	lkeTierRequeueAfterTime = time.Minute
-)
+const requeueAfterTime = 10 * time.Minute
 
 const (
-	ConditionReasonTagValidationFailed               = "TagValidationFailed"
-	ConditionReasonLKEK8sVersionControlPlaneMismatch = "LKEK8sVersionControlPlaneMismatch"
-	ConditionReasonUnsupportedInstanceFields         = "UnsupportedInstanceFields"
-	ConditionReasonUnsupportedLKEFields              = "UnsupportedLKEFields"
+	ConditionReasonTagValidationFailed       = "TagValidationFailed"
+	ConditionReasonUnsupportedInstanceFields = "UnsupportedInstanceFields"
 )
 
 var ValidationConditionMessages = map[string]string{
-	ConditionReasonTagValidationFailed:               "LinodeNodeClass tags violate provider-managed key or 50-character length requirements",
-	ConditionReasonLKEK8sVersionControlPlaneMismatch: "lkeK8sVersion must match the LKE cluster control plane version",
-	ConditionReasonUnsupportedInstanceFields:         "LinodeNodeClass sets instance-only fields that are not supported in LKE mode",
-	ConditionReasonUnsupportedLKEFields:              "LinodeNodeClass sets LKE-only fields that are not supported in instance mode",
+	ConditionReasonTagValidationFailed:       "LinodeNodeClass tags violate provider-managed key or 50-character length requirements",
+	ConditionReasonUnsupportedInstanceFields: "LinodeNodeClass sets instance-only fields that are not supported in LKE mode",
 }
 
 type Validation struct {
@@ -116,13 +107,6 @@ func (v *Validation) Reconcile(ctx context.Context, nodeClass *v1beta1.LinodeNod
 	if err := v.validateLKEUnsupportedFields(ctx, nodeClass); err != nil {
 		return reconcile.Result{}, err
 	}
-	if err := v.validateInstanceUnsupportedFields(ctx, nodeClass); err != nil {
-		return reconcile.Result{}, err
-	}
-	if res, err := v.validateLKEK8sVersion(ctx, nodeClass); err != nil || !lo.IsEmpty(res) {
-		return res, err
-	}
-
 	if val, ok := v.cache.Get(v.cacheKey(nodeClass, tags)); ok {
 		// We still update the status condition even if it's cached since we may have had a conflict error previously
 		if val == "" {
@@ -233,58 +217,6 @@ func instanceOnlyFieldsSet(spec *v1beta1.LinodeNodeClassSpec) []string {
 	}
 
 	return setFields
-}
-
-// validateInstanceUnsupportedFields rejects LinodeNodeClasses that set LKE-only fields while
-// running in instance mode, where they would otherwise be silently ignored.
-func (v *Validation) validateInstanceUnsupportedFields(ctx context.Context, nodeClass *v1beta1.LinodeNodeClass) error {
-	if options.FromContext(ctx).Mode != "instance" {
-		return nil
-	}
-
-	var setFields []string
-	if nodeClass.Spec.LKEMode != nil && nodeClass.Spec.LKEMode.LKEK8sVersion != nil {
-		setFields = append(setFields, "lkeK8sVersion")
-	}
-	if len(setFields) == 0 {
-		return nil
-	}
-
-	nodeClass.StatusConditions().SetFalse(
-		v1beta1.ConditionTypeValidationSucceeded,
-		ConditionReasonUnsupportedLKEFields,
-		fmt.Sprintf("%s: %s", ValidationConditionMessages[ConditionReasonUnsupportedLKEFields], strings.Join(setFields, ", ")),
-	)
-	return reconcile.TerminalError(fmt.Errorf("validating nodeclass: LKE-only fields are not supported in instance mode: %s", strings.Join(setFields, ", ")))
-}
-
-// validateLKEK8sVersion requires lkeK8sVersion to exactly match the LKE cluster control-plane version.
-// The exact match also rejects malformed or nonexistent versions, since the control plane always reports a real one.
-func (v *Validation) validateLKEK8sVersion(ctx context.Context, nodeClass *v1beta1.LinodeNodeClass) (reconcile.Result, error) {
-	if options.FromContext(ctx).Mode != "lke" || nodeClass.Spec.LKEMode == nil || nodeClass.Spec.LKEMode.LKEK8sVersion == nil {
-		return reconcile.Result{}, nil
-	}
-	if v.clusterID == 0 {
-		return reconcile.Result{}, fmt.Errorf("validating lkeK8sVersion, LKE cluster ID is not configured")
-	}
-
-	cluster, err := v.linodeClient.GetLKECluster(ctx, v.clusterID)
-	if err != nil {
-		return reconcile.Result{}, fmt.Errorf("getting LKE cluster %d: %w", v.clusterID, err)
-	}
-
-	desiredVersion := *nodeClass.Spec.LKEMode.LKEK8sVersion
-	if cluster.K8sVersion == desiredVersion {
-		return reconcile.Result{}, nil
-	}
-	message := fmt.Sprintf("lkeK8sVersion %q does not match the LKE cluster control plane version %q; set lkeK8sVersion to the control plane version, upgrading the control plane first if needed", desiredVersion, cluster.K8sVersion)
-	return v.failLKEK8sVersionValidation(nodeClass, ConditionReasonLKEK8sVersionControlPlaneMismatch, message), nil
-}
-
-func (v *Validation) failLKEK8sVersionValidation(nodeClass *v1beta1.LinodeNodeClass, reason, message string) reconcile.Result {
-	nodeClass.StatusConditions().SetFalse(v1beta1.ConditionTypeValidationSucceeded, reason, message)
-	v.recorder.Publish(LKEValidationFailedEvent(nodeClass, reason, message))
-	return reconcile.Result{RequeueAfter: lkeTierRequeueAfterTime}
 }
 
 func (*Validation) cacheKey(nodeClass *v1beta1.LinodeNodeClass, tags map[string]string) string {

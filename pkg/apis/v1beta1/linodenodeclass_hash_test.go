@@ -18,8 +18,6 @@ package v1beta1
 
 import (
 	"testing"
-
-	"k8s.io/utils/ptr"
 )
 
 func TestHashEmptyModesMatchAbsent(t *testing.T) {
@@ -47,7 +45,6 @@ func TestHashNonEmptyModesDiffer(t *testing.T) {
 	absent := (&LinodeNodeClass{}).Hash()
 	tests := map[string]LinodeNodeClassSpec{
 		"instanceMode keys": {InstanceMode: &InstanceMode{AuthorizedKeys: []string{"k"}}},
-		"lkeMode version":   {LKEMode: &LKEMode{LKEK8sVersion: ptr.To("v1.36")}},
 	}
 	for name, spec := range tests {
 		if got := (&LinodeNodeClass{Spec: spec}).Hash(); got == absent {

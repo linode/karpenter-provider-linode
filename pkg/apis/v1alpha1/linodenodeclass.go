@@ -97,14 +97,6 @@ type LinodeNodeClassSpec struct {
 	// +kubebuilder:validation:XValidation:message="evictionSoftGracePeriod OwnerKey does not have a matching evictionSoft",rule="has(self.evictionSoftGracePeriod) ? self.evictionSoftGracePeriod.all(e, (e in self.evictionSoft)):true"
 	// +optional
 	Kubelet *KubeletConfiguration `json:"kubelet,omitempty"`
-
-	// lkeK8sVersion is the Kubernetes version for LKE node pools.
-	// Only used in LKE mode.
-	// The value must exactly match the LKE cluster control plane version (as reported
-	// by the Linode API), so upgrade the control plane before changing this field.
-	// Otherwise validation fails and replacement NodeClaims won't be launched.
-	// +optional
-	LKEK8sVersion *string `json:"lkeK8sVersion,omitempty"`
 }
 
 type InstanceCreatePlacementGroupOptions struct {
