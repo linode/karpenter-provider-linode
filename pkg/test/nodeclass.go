@@ -20,7 +20,7 @@ import (
 	"fmt"
 	"hash/fnv"
 
-	"github.com/imdario/mergo"
+	"dario.cat/mergo"
 	"sigs.k8s.io/karpenter/pkg/test"
 
 	v1 "github.com/linode/karpenter-provider-linode/pkg/apis/v1beta1"
