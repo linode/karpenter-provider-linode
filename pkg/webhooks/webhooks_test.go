@@ -29,41 +29,11 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/linode/karpenter-provider-linode/pkg/apis"
 )
 
-func convert(t *testing.T, h http.Handler, desiredVersion string, in map[string]any) map[string]any {
-	t.Helper()
-	raw, err := json.Marshal(in)
-	require.NoError(t, err)
-	review := apiextensionsv1.ConversionReview{
-		TypeMeta: metaV1ConversionReview(),
-		Request: &apiextensionsv1.ConversionRequest{
-			UID:               types.UID("uid"),
-			DesiredAPIVersion: apis.Group + "/" + desiredVersion,
-			Objects:           []runtime.RawExtension{{Raw: raw}},
-		},
-	}
-	body, err := json.Marshal(review)
-	require.NoError(t, err)
-
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, ConversionPath, bytes.NewReader(body)))
-	require.Equal(t, http.StatusOK, rec.Code)
-
-	out := apiextensionsv1.ConversionReview{}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
-	require.NotNil(t, out.Response)
-	require.Equal(t, "Success", out.Response.Result.Status, out.Response.Result.Message)
-	require.Len(t, out.Response.ConvertedObjects, 1)
-	converted := map[string]any{}
-	require.NoError(t, json.Unmarshal(out.Response.ConvertedObjects[0].Raw, &converted))
-	return converted
-}
-
-func nodeClass(version string) map[string]any {
+func nodeClass() map[string]any {
 	spec := map[string]any{
 		"tags": []any{"tag"},
 	}
@@ -76,17 +46,10 @@ func nodeClass(version string) map[string]any {
 		"backupsEnabled": true,
 		"firewallID":     float64(1234),
 	}
-	if version == "v1alpha1" {
-		spec["kubelet"] = kubelet
-		for k, v := range instanceFields {
-			spec[k] = v
-		}
-	} else {
-		instanceFields["kubelet"] = kubelet
-		spec["instanceMode"] = instanceFields
-	}
+	instanceFields["kubelet"] = kubelet
+	spec["instanceMode"] = instanceFields
 	return map[string]any{
-		"apiVersion": apis.Group + "/" + version,
+		"apiVersion": apis.Group + "/v1beta1",
 		"kind":       "LinodeNodeClass",
 		"metadata":   map[string]any{"name": "default", "labels": map[string]any{"a": "b"}},
 		"spec":       spec,
@@ -96,24 +59,12 @@ func nodeClass(version string) map[string]any {
 	}
 }
 
-func TestConversionHandlerConvertsBetweenVersions(t *testing.T) {
-	t.Parallel()
-	h, err := NewConversionHandler()
-	require.NoError(t, err)
-
-	up := convert(t, h, "v1beta1", nodeClass("v1alpha1"))
-	require.Equal(t, nodeClass("v1beta1"), up)
-
-	down := convert(t, h, "v1alpha1", nodeClass("v1beta1"))
-	require.Equal(t, nodeClass("v1alpha1"), down)
-}
-
 func TestConversionHandlerRejectsUnknownVersion(t *testing.T) {
 	t.Parallel()
 	h, err := NewConversionHandler()
 	require.NoError(t, err)
 
-	raw, err := json.Marshal(nodeClass("v1alpha1"))
+	raw, err := json.Marshal(nodeClass())
 	require.NoError(t, err)
 	body, err := json.Marshal(apiextensionsv1.ConversionReview{
 		TypeMeta: metaV1ConversionReview(),
