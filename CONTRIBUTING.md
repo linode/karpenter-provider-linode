@@ -20,7 +20,8 @@ Detailed bug reports and requests are easier for us to work with. Please include
 
 External contributors must open an issue and wait for maintainer confirmation that the proposed change is in scope before beginning implementation. Opening an issue alone does not mean the work is approved. Pull requests for work that was not confirmed may be closed.
 
-Use the fork-and-pull model for contributions.
+External contributors: Use the fork-and-pull model for contributions.
+Internal contributors: Use branch model for contributions.
 
 Tips for a faster merge:
 * Address one feature or bug per pull request.
