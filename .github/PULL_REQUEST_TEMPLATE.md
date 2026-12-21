@@ -13,9 +13,6 @@
 -->
 **What this PR does / why we need it**:
 
-**Which issue(s) this PR fixes** *(optional, in `fixes #<issue number>(, fixes #<issue_number>, ...)` format, will close the issue(s) when PR gets merged)*:
-Fixes #
-
 **Special notes for your reviewer**:
 
 **TODOs**:
@@ -30,3 +27,7 @@ Fixes #
 - [ ] I used AI assistance to help produce this contribution.
 - [ ] I have verified the AI generated code prior to submission.
 - [ ] I will engage with review comments directly and will not use AI to write my replies.
+
+### **Required for external contributors**
+**Which issue(s) this PR fixes** *(e.g. `fixes #<issue number>`, will close the issue when PR gets merged)*:
+Fixes #
