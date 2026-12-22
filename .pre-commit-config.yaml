@@ -17,3 +17,9 @@ repos:
     args: [ "-f", "hack/boilerplate.txt" ]
     files: \.(go|sh)$
     exclude: ^(\.github/|pkg/apis/crds/|charts/|_site/|release/|cmd/controller/kodata/)
+- repo: https://github.com/betterleaks/betterleaks
+  rev: v2.0.3
+  hooks:
+  - id: betterleaks
+    entry: betterleaks filesystem --redact
+    pass_filenames: true

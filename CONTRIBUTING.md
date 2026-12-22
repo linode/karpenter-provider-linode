@@ -38,6 +38,23 @@ Tips for a faster merge:
 4. Include relevant tests and user documentation for new behavior.
 5. Ensure your commits are focused and the pull request is ready for review.
 
+### Pre-commit Hooks
+
+Install the project's tools with Mise, then enable the Git hooks once in your
+clone:
+
+```sh
+mise install
+pre-commit install
+```
+
+The hooks will run automatically on staged files when you commit. To run them
+manually against the entire repository, use:
+
+```sh
+pre-commit run --all-files
+```
+
 ## Vulnerability Reporting
 
 If you discover a potential security issue, do not report it in a public issue. Follow the repository's documented security reporting process or contact the maintainers privately.

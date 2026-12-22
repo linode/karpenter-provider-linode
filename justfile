@@ -48,6 +48,7 @@ help:
 
 # Run the full developer loop
 presubmit: verify test
+    pre-commit run --all-files
 
 # Run unit tests and generate coverage reports
 ci-test: test coverage
